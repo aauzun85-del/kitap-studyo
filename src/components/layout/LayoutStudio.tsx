@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Logo from "@/components/Logo";
-import { completeWizardStep, markPrintDownloaded, setBookPrintSpec } from "@/lib/projects/data";
+import { completeWizardStep, getProjectFresh, markPrintDownloaded, setBookPrintSpec } from "@/lib/projects/data";
 import {
   calcSpineWidth,
   defaultPaperId,
@@ -88,7 +88,7 @@ import {
 import { ThemeThumbnail } from "@/lib/layout/themeThumbnail";
 import { parseDocx, type DocxMode } from "@/lib/layout/docx";
 import { blocksToMarkdown } from "@/lib/layout/blocksToMarkdown";
-import type { MediaMap } from "@/lib/layout/mediaTokens";
+import { stripParagraphSizes, type MediaMap } from "@/lib/layout/mediaTokens";
 import { exportBookPdf } from "@/lib/layout/pdf";
 import { exportBookIdml } from "@/lib/layout/idml";
 import { exportBookPdfTypst, TypstCrashError, type TypstBookInput, type BlockPos } from "@/lib/typst";
@@ -453,7 +453,49 @@ export default function LayoutStudio({
       footnotePlacement, footnoteNumbering, footnoteRestart, footnoteSeparator, footnoteSizePt,
     ],
   );
-  useModuleSync(projectId, "layout", layoutSlice, !!autoExport);
+  // TAZE VERİ DENETİMİ: tarayıcının "Geri" düğmesiyle dönünce sayfa eski bir
+  // kopyadan açılabilir (eski punto/metin) ve o eski ayar yenisinin üstüne
+  // kaydedilirdi. Açılışta projenin güncel hâli sorulur; mizanpaj ayarı ya da
+  // metin farklıysa sayfa güncel veriyle yeniden yüklenir. Denetim bitene dek
+  // ayar kaydı bekler (eski ayar yazılmasın).
+  const [freshChecked, setFreshChecked] = useState(!projectId || !!autoExport);
+  useEffect(() => {
+    if (!projectId || autoExport) return;
+    let alive = true;
+    void getProjectFresh(projectId)
+      .then((fresh) => {
+        if (!alive) return;
+        const stale =
+          JSON.stringify(fresh.data.modules?.layout ?? null) !== JSON.stringify(seed?.modules?.layout ?? null) ||
+          (fresh.data.manuscript?.text ?? "") !== (seed?.manuscript.text ?? "");
+        const key = `ks-layout-refresh:${projectId}`;
+        let recently = false;
+        try {
+          recently = Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 15000;
+        } catch {
+          // gizli pencere vb.
+        }
+        if (stale && !recently) {
+          try {
+            sessionStorage.setItem(key, String(Date.now()));
+          } catch {
+            // önemli değil
+          }
+          window.location.reload();
+          return;
+        }
+        setFreshChecked(true);
+      })
+      .catch(() => {
+        if (alive) setFreshChecked(true); // denetlenemedi → bugünkü gibi devam
+      });
+    return () => {
+      alive = false;
+    };
+    // Yalnız açılışta bir kez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useModuleSync(projectId, "layout", layoutSlice, !!autoExport || !freshChecked);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
   // Typst PDF motoru çöktüyse (sayfa yenilenene kadar çalışamaz): anlaşılır
@@ -673,6 +715,12 @@ export default function LayoutStudio({
     [sourceMode, importedBlocks, raw, detectHeadings, importMedia, keepLineBreaks],
   );
 
+  // Kendi puntosu olan bloklar (biçim çubuğundan): genel punto bunlara uygulanmaz.
+  const ownSizeCount = useMemo(
+    () => derivedBlocks.filter((b) => (b.type === "paragraph" || b.type === "blockquote") && b.sizePt != null).length,
+    [derivedBlocks],
+  );
+
   // Canvasta düzenlenen blok indeksi (null = düzenleme yok).
   const [editingBlock, setEditingBlock] = useState<number | null>(null);
 
@@ -685,6 +733,11 @@ export default function LayoutStudio({
   }, []);
   const history = useLayoutHistory(raw, importMedia, restoreSnapshot, t.stepGeneric);
   const markStep = history.label;
+  // Paragraf puntolarını genel puntoya döndür (biçim çubuğundan verilmiş olanlar).
+  const resetOwnSizes = () => {
+    markStep(lang === "tr" ? "Paragraf puntoları genel puntoya döndü" : "Paragraph sizes reset");
+    setRaw((prev) => stripParagraphSizes(prev));
+  };
 
   // Aktif düzenleyicinin emir API'si (biçim çubuğu → seçili metne kalın/italik).
   const editorApiRef = useRef<EditorApi | null>(null);
@@ -2566,6 +2619,8 @@ export default function LayoutStudio({
                       setFontId={setFontId}
                       bodySizePt={bodySizePt}
                       setBodySizePt={setBodySizePt}
+                      ownSizeCount={ownSizeCount}
+                      onResetOwnSizes={resetOwnSizes}
                       leadingPt={leadingPt}
                       setLeadingPt={setLeadingPt}
                       align={align}
@@ -3616,6 +3671,9 @@ function TypeLayoutPanel(props: {
   setFontId: (v: string) => void;
   bodySizePt: number;
   setBodySizePt: (v: number) => void;
+  /** Kendi puntosu olan (genel puntoyu almayan) paragraf sayısı. */
+  ownSizeCount?: number;
+  onResetOwnSizes?: () => void;
   leadingPt: number;
   setLeadingPt: (v: number) => void;
   align: "left" | "justify";
@@ -3695,6 +3753,20 @@ function TypeLayoutPanel(props: {
               <span className={label}>{tr ? "Punto" : "Size"}</span>
               <ValueSelect value={props.bodySizePt} values={range(8, 14, 0.5)} onChange={props.setBodySizePt} />
             </div>
+            {!!props.ownSizeCount && props.onResetOwnSizes && (
+              <div className="col-span-2 rounded-lg bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-200">
+                {tr
+                  ? `${props.ownSizeCount} paragrafın kendi puntosu var; genel punto onlara uygulanmaz (PDF'te de öyle çıkar).`
+                  : `${props.ownSizeCount} paragraph(s) have their own size; the general size doesn't apply to them (same in the PDF).`}
+                <button
+                  type="button"
+                  onClick={props.onResetOwnSizes}
+                  className="mt-1.5 block font-semibold text-amber-900 underline underline-offset-2 dark:text-amber-100"
+                >
+                  {tr ? "Hepsini genel puntoya döndür" : "Reset all to the general size"}
+                </button>
+              </div>
+            )}
             <div>
               <span className={label}>{t.leadingLabel}</span>
               <ValueSelect

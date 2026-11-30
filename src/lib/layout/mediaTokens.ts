@@ -83,6 +83,31 @@ export function matchFmtLine(line: string): FmtMark | null {
   return out.fontId || out.sizePt != null ? out : null;
 }
 
+/** Metindeki paragraf bazlı punto işaretlerini siler (yazı tipi işareti kalır).
+ *  Böylece paneldeki genel punto bütün metne uygulanır. */
+export function stripParagraphSizes(raw: string): string {
+  const lines = raw.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const m = matchFmtLine(line);
+    if (!m || m.sizePt == null) {
+      out.push(line);
+      continue;
+    }
+    // Başlığın puntosu korunur (uyarı yalnız paragrafları sayar).
+    let j = i + 1;
+    while (j < lines.length && !lines[j].trim()) j++;
+    if (j < lines.length && /^#{1,6}\s/.test(lines[j].trimStart())) {
+      out.push(line);
+      continue;
+    }
+    const tok = fmtToken({ fontId: m.fontId });
+    if (tok) out.push(tok);
+  }
+  return out.join("\n");
+}
+
 // Bir "chunk" tablo fence'i mi? → table bloğu (yoksa null).
 export function matchTableFence(chunk: string): Extract<Block, { type: "table" }> | null {
   const t = chunk.trim();

@@ -9,7 +9,7 @@
 //   değer = yüklenen değer; lastRef ona eşitlenir → açılışta gereksiz/boş yazım OLMAZ.
 // - Yalnız kullanıcı gerçekten değiştirince yazar.
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { updateProjectMeta, updateProjectManuscript, updateProjectModule } from "./data";
 import { publishSaveStatus } from "./saveStatus";
 import type { ProjectMeta, ModuleKey } from "./types";
@@ -46,6 +46,10 @@ export function useModuleSync(
   const cur = JSON.stringify(slice);
   const lastRef = useRef(cur); // ilk render = yüklenen ya da varsayılan değer
   const pendingRef = useRef<string | null>(null);
+  // Kayıt başarısız olduysa: "kaydedilemedi" gösterilir, 5 sn sonra yeniden
+  // denenir; başarılı olunca "kaydedildi"ye döner.
+  const failedRef = useRef(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!projectId || disabled) return;
     if (cur === lastRef.current) {
@@ -55,13 +59,25 @@ export function useModuleSync(
     pendingRef.current = cur;
     const tm = setTimeout(() => {
       const v = cur;
-      void updateProjectModule(projectId, key, JSON.parse(v)).then(() => {
-        lastRef.current = v;
-        if (pendingRef.current === v) pendingRef.current = null;
-      });
+      void updateProjectModule(projectId, key, JSON.parse(v))
+        .then(() => {
+          lastRef.current = v;
+          if (pendingRef.current === v) pendingRef.current = null;
+          if (failedRef.current) {
+            failedRef.current = false;
+            publishSaveStatus({ state: "saved", savedAt: new Date().toISOString() });
+          }
+        })
+        .catch(() => {
+          // Ayar kaydedilemedi: sessiz kalma (punto vb. sonra eski çıkmasın) →
+          // üst çubukta "kaydedilemedi"; bekleyen değer 5 sn sonra yeniden denenir.
+          failedRef.current = true;
+          publishSaveStatus({ state: "error", savedAt: null });
+          setTimeout(() => setRetry((n) => n + 1), 5000);
+        });
     }, DEBOUNCE);
     return () => clearTimeout(tm);
-  }, [projectId, key, cur, disabled]);
+  }, [projectId, key, cur, disabled, retry]);
   useEffect(() => {
     if (!projectId || disabled) return;
     const flush = () => {

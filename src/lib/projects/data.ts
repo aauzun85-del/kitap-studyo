@@ -78,6 +78,17 @@ export async function getProject(id: string): Promise<{ id: string; data: Projec
   return { id, data: env };
 }
 
+/** Güncel hâli bekleyen yazımlardan SONRA okur (yazma kuyruğunda): ortak
+ *  önbelleğe eski veri geri yazılmaz, sayfadan çıkarken gönderilen son
+ *  değişiklik de görülür. Mizanpaj'ın açılıştaki tazelik denetimi kullanır. */
+export async function getProjectFresh(id: string): Promise<{ id: string; data: ProjectEnvelope }> {
+  return enqueue(id, async () => {
+    const env = await fetchEnvelope(id);
+    envCache.set(id, env);
+    return { id, data: env };
+  });
+}
+
 // ── Oluştur / yeniden adlandır / sil ─────────────────────────────────────────
 
 export async function createProject(
