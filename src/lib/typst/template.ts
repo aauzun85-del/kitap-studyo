@@ -154,17 +154,23 @@ const HELPERS = String.raw`#set heading(numbering: none)
     _enentry(m)
   }
 }
-#let _chapter(kicker: none, ornament: "none", right: true, top: 30mm, num: none, body) = {
+// mark: tıklanabilir önizlemenin konum işareti (serialize.ts chapterOpen verir).
+// Bölüm açılışının EN ÜSTÜNE konur (numara/kicker dahil tüm açılış başlığa ait
+// sayılsın; aksi halde numaranın üstü önceki bölümün son paragrafına bağlanıyordu).
+// DİKKAT: serialize.ts her bölümde mark: verir → bu parametre SİLİNMEMELİ.
+#let _chapter(kicker: none, ornament: "none", right: true, top: 30mm, num: none, mark: none, body) = {
   let st = _cfg.chapter
   // Sağ-sayfa açılışında dolgu çift sayfa gerçek kitaptaki gibi TAM BOŞ basılır:
   // pagebreak(to: "odd") dolguya koşu başlığı + sayfa numarası basıyordu.
-  if _cfg.newpage { pagebreak(weak: true); if right { context if calc.even(here().page()) { page(header: none, footer: none)[] } } } else { v(2.2em, weak: true) }
+  // İşaret dolgudan SONRA → bölümün kendi sayfasında.
+  if _cfg.newpage { pagebreak(weak: true); if right { context if calc.even(here().page()) { page(header: none, footer: none)[] } }; mark } else { v(2.2em, weak: true) }
   // Dipnot: bölüm sayacı (sonnotlar bölüme göre toplanır) + bölümde yeniden başlama.
   _chc.step()
   if _cfg.fnreset == "chapter" { counter(footnote).update(0); _enc.update(0) }
   v(top)
   let al = if _chleft { left } else { center }
   let head = {
+    if not _cfg.newpage { mark }
     set par(first-line-indent: 0pt, justify: false)
     set text(hyphenate: false)
     if st == "numeral-left" and num != none { align(left, text(font: _hf, size: 60pt * _cfg.scale, weight: 400, fill: luma(115), num)); v(0.05em) }
