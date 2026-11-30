@@ -209,6 +209,8 @@ export type AppShellContext = {
   moduleLabel: string;
   spine?: string;
   savedLabel?: string;
+  /** Açık kitap: soldaki modül bağlantıları bu kitapla açılır (?project=). */
+  projectId?: string;
 };
 
 const AVATAR_GRADIENT = "linear-gradient(135deg,#f0a,#a0f)";
@@ -458,7 +460,15 @@ export default function AppShell({
           </div>
         )}
 
-        {MODULES.map((m) => navRow(m.seg, `/${lang}/${m.seg}`, m.icon, m.label[lang], moduleActive(m.seg)))}
+        {MODULES.map((m) =>
+          navRow(
+            m.seg,
+            `/${lang}/${m.seg}${context?.projectId ? `?project=${encodeURIComponent(context.projectId)}` : ""}`,
+            m.icon,
+            m.label[lang],
+            moduleActive(m.seg),
+          ),
+        )}
 
         <div style={{ flex: 1 }} />
 

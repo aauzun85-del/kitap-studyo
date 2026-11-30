@@ -31,6 +31,12 @@ export type EpubBook = {
   chapters: EpubChapter[];
   cover?: EpubCover; // opsiyonel kapak görseli
   notesTitle?: string; // bölüm sonu notlar başlığı ("Notlar" / "Notes")
+  // Kitap bilgileri (projeden): hepsi isteğe bağlı.
+  subtitle?: string;
+  publisher?: string;
+  isbn?: string;
+  /** Kalıcı kitap kimliği (proje kimliği) → her dışa aktarımda aynı EPUB kimliği. */
+  id?: string;
 };
 
 // MIME türünden EPUB içindeki kapak dosyasının adını üretir.
@@ -167,7 +173,9 @@ function titleXhtml(book: EpubBook): string {
 <body>
   <div class="titlepage">
     <h1 class="booktitle">${esc(book.title)}</h1>
+    ${book.subtitle ? `<p class="booksubtitle">${esc(book.subtitle)}</p>` : ""}
     ${book.author ? `<p class="bookauthor">${esc(book.author)}</p>` : ""}
+    ${book.publisher ? `<p class="bookpublisher">${esc(book.publisher)}</p>` : ""}
   </div>
 </body>
 </html>`;
@@ -208,7 +216,7 @@ function tocNcx(book: EpubBook, uuid: string, files: string[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
   <head>
-    <meta name="dtb:uid" content="urn:uuid:${uuid}"/>
+    <meta name="dtb:uid" content="${uuid}"/>
     <meta name="dtb:depth" content="1"/>
     <meta name="dtb:totalPageCount" content="0"/>
     <meta name="dtb:maxPageNumber" content="0"/>
@@ -249,9 +257,10 @@ function contentOpf(book: EpubBook, uuid: string, modified: string, files: strin
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="${esc(book.lang)}">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="bookid">urn:uuid:${uuid}</dc:identifier>
+    <dc:identifier id="bookid">${esc(uuid)}</dc:identifier>
     <dc:title>${esc(book.title)}</dc:title>
-    <dc:creator>${esc(book.author || "")}</dc:creator>
+    <dc:creator>${esc(book.author || "")}</dc:creator>${book.publisher ? `
+    <dc:publisher>${esc(book.publisher)}</dc:publisher>` : ""}
     <dc:language>${esc(book.lang)}</dc:language>
     <meta property="dcterms:modified">${modified}</meta>${coverMeta}
   </metadata>
@@ -276,6 +285,8 @@ p:first-of-type, h1 + p { text-indent: 0; }
 .titlepage { text-align: center; margin-top: 30%; }
 .booktitle { font-size: 2em; }
 .bookauthor { font-size: 1.1em; margin-top: 1em; text-indent: 0; }
+.booksubtitle { font-size: 1.05em; font-style: italic; margin-top: 0.4em; text-indent: 0; }
+.bookpublisher { font-size: 0.9em; margin-top: 3em; text-indent: 0; letter-spacing: 0.08em; }
 `;
 
 // Yalnız dipnotlu kitaplarda style.css'e eklenir (dipnotsuz çıktı aynen kalsın).
@@ -295,7 +306,13 @@ const CONTAINER_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </container>`;
 
 export async function buildEpubBlob(book: EpubBook): Promise<Blob> {
-  const uuid = (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).toString();
+  // Kimlik: ISBN varsa urn:isbn, yoksa projenin kalıcı kimliği (aynı kitap her
+  // dışa aktarımda aynı kimliği taşır), o da yoksa rastgele.
+  const isbnDigits = (book.isbn ?? "").replace(/[^0-9Xx]/g, "");
+  const uuid =
+    isbnDigits.length === 10 || isbnDigits.length === 13
+      ? `urn:isbn:${isbnDigits}`
+      : `urn:uuid:${book.id ?? (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).toString()}`;
   const modified = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const files = book.chapters.map((_, i) => `chap${i + 1}.xhtml`);
 

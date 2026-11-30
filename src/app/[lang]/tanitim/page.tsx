@@ -30,6 +30,7 @@ export default async function TanitimPage({ params, searchParams }: PageProps<"/
   const collapsed = await getSidebarCollapsed();
   const meta = initialProject?.data.meta;
   const context: AppShellContext = {
+    projectId: initialProject?.id,
     backHref: user ? `/${lang}/projeler` : `/${lang}`,
     backLabel: user ? (isTr ? "Kitaplarım" : "My Books") : (isTr ? "Ana sayfa" : "Home"),
     title: meta?.title?.trim() || (isTr ? "Tanıtım çalışması" : "Promo draft"),

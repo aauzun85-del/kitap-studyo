@@ -28,6 +28,7 @@ export default async function CoverBriefPage({ params, searchParams }: PageProps
 
   const meta = initialProject.data.meta;
   const context: AppShellContext = {
+    projectId: initialProject?.id,
     backHref: `/${lang}/projeler`,
     backLabel: isTr ? "Kitaplarım" : "My Books",
     title: meta.title?.trim() || (isTr ? "Kapak çalışması" : "Cover draft"),

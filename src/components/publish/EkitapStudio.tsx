@@ -58,9 +58,17 @@ export default function EkitapStudio({
 
   const [bookTitle, setBookTitle] = useState(seed?.meta.title ?? "");
   const [bookAuthor, setBookAuthor] = useState(seed?.meta.author ?? "");
+  // Öteki kitap bilgileri projeden gelir (yeniden girilmez); burada değişirse
+  // projeye yazılır. Her alan ayrı yazılır → başka sekmedeki değişikliği ezmez.
+  const [bookSubtitle, setBookSubtitle] = useState(seed?.meta.subtitle ?? "");
+  const [bookPublisher, setBookPublisher] = useState(seed?.meta.publisher ?? "");
+  const [bookIsbn, setBookIsbn] = useState(seed?.meta.isbn ?? "");
 
   // Bulut projesi: başlık/yazar + metni projeye yaz.
   useMetaSync(projectId, { title: bookTitle, author: bookAuthor });
+  useMetaSync(projectId, { subtitle: bookSubtitle });
+  useMetaSync(projectId, { publisher: bookPublisher });
+  useMetaSync(projectId, { isbn: bookIsbn });
   useManuscriptSync(projectId, raw, "ekitap");
 
   // Kapak görseli: dosyanın kendisi + önizleme için nesne URL'i.
@@ -194,12 +202,18 @@ export default function EkitapStudio({
         ? { bytes: await coverFile.arrayBuffer(), mime: coverFile.type }
         : undefined;
 
+      const info = {
+        subtitle: bookSubtitle.trim() || undefined,
+        publisher: bookPublisher.trim() || undefined,
+        isbn: bookIsbn.trim() || undefined,
+        id: projectId ?? undefined,
+      };
       if (formats.epub) {
-        const blob = await buildEpubBlob({ title, author, lang, tocTitle: t.tocTitle, chapters: pubChapters, cover, notesTitle });
+        const blob = await buildEpubBlob({ title, author, lang, tocTitle: t.tocTitle, chapters: pubChapters, cover, notesTitle, ...info });
         download(blob, `${base}.epub`);
       }
       if (formats.kindle) {
-        const blob = await buildEpubBlob({ title, author, lang, tocTitle: t.tocTitle, chapters: pubChapters, cover, notesTitle });
+        const blob = await buildEpubBlob({ title, author, lang, tocTitle: t.tocTitle, chapters: pubChapters, cover, notesTitle, ...info });
         download(blob, `${base}-kdp.epub`);
       }
       if (formats.pdf) {
@@ -290,7 +304,13 @@ export default function EkitapStudio({
           </button>
           {importInfo && <p className="mt-1.5 text-xs text-muted">{importInfo}</p>}
           {importError && <p className="mt-1.5 text-xs text-red-500">{t.wordError}</p>}
-          <p className="mt-1.5 text-xs text-muted">{t.transferHint}</p>
+          <p className="mt-1.5 text-xs text-muted">
+            {projectId
+              ? lang === "tr"
+                ? "Metin kitabınızdan geldi (AI Editör'deki hâli); burada değiştirirseniz kitabınızda da güncellenir."
+                : "The text comes from your book (as in the AI Editor); changes here update the book too."
+              : t.transferHint}
+          </p>
         </div>
 
         {/* Kitap bilgileri */}
@@ -321,6 +341,33 @@ export default function EkitapStudio({
             placeholder={t.bookAuthorPlaceholder}
             className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition focus:border-accent"
           />
+          {(
+            [
+              [lang === "tr" ? "Alt başlık (isteğe bağlı)" : "Subtitle (optional)", bookSubtitle, setBookSubtitle],
+              [lang === "tr" ? "Yayınevi (isteğe bağlı)" : "Publisher (optional)", bookPublisher, setBookPublisher],
+              [lang === "tr" ? "ISBN (isteğe bağlı)" : "ISBN (optional)", bookIsbn, setBookIsbn],
+            ] as [string, string, (v: string) => void][]
+          ).map(([label, value, set]) => (
+            <div key={label}>
+              <label className="mt-3 block text-xs font-medium text-muted">{label}</label>
+              <input
+                type="text"
+                value={value}
+                onChange={(e) => {
+                  set(e.target.value);
+                  resetBuild();
+                }}
+                className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition focus:border-accent"
+              />
+            </div>
+          ))}
+          {projectId && (
+            <p className="mt-2 text-xs text-muted">
+              {lang === "tr"
+                ? "Bilgiler kitabınızdan geldi; burada değiştirirseniz kitabınızda da güncellenir."
+                : "Details come from your book; changes here update the book too."}
+            </p>
+          )}
         </div>
 
         {/* Kapak görseli */}
