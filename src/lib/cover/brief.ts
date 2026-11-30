@@ -5,7 +5,7 @@
 // yazı stili tuvalde şablon + başlık konumu olarak uygulanır. Metin asla görsele
 // basılmaz. Tür/konsept ağacı: ./standards.ts
 
-import { getConceptOf, resolveStandard } from "./standards";
+import { getConceptOf, hasOwnGenreLabel, resolveStandard } from "./standards";
 
 // "concept" = konseptin KENDİ paleti (varsayılan). Açık/Orta/Koyu yalnız kullanıcı
 // bilerek seçerse devreye girer ve konseptin paletini o yöne kaydırır.
@@ -122,7 +122,8 @@ export function defaultBrief(themaCode = "FB"): CoverBrief {
   const standard = resolveStandard(themaCode);
   return {
     v: 2,
-    themaCode: standard.code,
+    // Kendi tür etiketi olan kod (öykü: FYB) korunur; konsept yine standarttan.
+    themaCode: hasOwnGenreLabel(themaCode) ? themaCode.trim().toUpperCase() : standard.code,
     conceptId: standard.concepts[0].id,
     textStyleId: BRIEF_TEXT_STYLES[0].id,
     textBy: "ai",

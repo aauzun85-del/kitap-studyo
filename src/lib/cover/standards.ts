@@ -6,6 +6,7 @@
 // kart renk kartelasıyla görünür).
 
 import themaRows from "./thema.json";
+import { resolveGenreId } from "@/lib/projects/genres";
 
 export type CoverConcept = {
   id: string;
@@ -979,6 +980,38 @@ export function resolveStandard(themaCode: string | null | undefined): CoverStan
   return BY_CODE.get("FB")!;
 }
 
+// Kapağa basılan TÜR ETİKETİ, kapak konseptinden ayrı olabilir: kısa öyküler
+// (Thema FYB) romanın kapak konseptlerini kullanır ama kapakta "ÖYKÜLER" yazar.
+const LABEL_OVERRIDE: Record<string, { tr: string; en: string }> = {
+  FYB: { tr: "ÖYKÜLER", en: "STORIES" },
+};
+
+/** Bu Thema kodunun kendi tür etiketi var mı (konsepti başka standarttan gelse de)? */
+export function hasOwnGenreLabel(themaCode: string | null | undefined): boolean {
+  const code = (themaCode ?? "").trim().toUpperCase();
+  for (let c = code; c; c = c.slice(0, -1)) if (LABEL_OVERRIDE[c]) return true;
+  return false;
+}
+
+/**
+ * Kapağa basılacak tür etiketi ("ROMAN", "ÖYKÜLER"…). Önce Thema kodunun kendi
+ * etiketi; eski kurgularda öykü kitapları roman koduyla (FB) kaydedildi →
+ * kitabın türü öyküyse yine "ÖYKÜLER".
+ */
+export function coverGenreLabel(
+  themaCode: string | null | undefined,
+  lang: "tr" | "en",
+  bookGenre?: string | null,
+): string {
+  const code = (themaCode ?? "").trim().toUpperCase();
+  for (let c = code; c; c = c.slice(0, -1)) if (LABEL_OVERRIDE[c]) return LABEL_OVERRIDE[c][lang];
+  const std = resolveStandard(code);
+  if (std.code === "FB" && (code === "FB" || code === "") && resolveGenreId(bookGenre) === "oyku") {
+    return LABEL_OVERRIDE.FYB[lang];
+  }
+  return std.label[lang];
+}
+
 export function getConceptOf(standard: CoverStandard, conceptId: string): CoverConcept {
   return standard.concepts.find((k) => k.id === conceptId) ?? standard.concepts[0];
 }
@@ -986,7 +1019,7 @@ export function getConceptOf(standard: CoverStandard, conceptId: string): CoverC
 /** Uygulamanın tür listesi (genres.ts "v") → Thema kodu. */
 export const GENRE_TO_THEMA: Record<string, string> = {
   roman: "FB",
-  oyku: "FB",
+  oyku: "FYB", // kısa öyküler: roman konseptleri, kapakta "ÖYKÜLER"
   cocuk: "YF",
   siir: "DC",
   "kisisel-gelisim": "VS",

@@ -95,7 +95,7 @@ import {
   briefExampleSrc,
   type CoverBrief,
 } from "@/lib/cover/brief";
-import { getConceptOf, resolveStandard } from "@/lib/cover/standards";
+import { coverGenreLabel, getConceptOf, resolveStandard } from "@/lib/cover/standards";
 import { deleteBriefPhoto, loadBriefPhoto, toMonoPhoto } from "@/lib/cover/briefPhoto";
 import { isKdyAsset, loadPublisherLogoDataUrl, loadPublisherLogoUrl, logoAspect, recolorLogo, type LogoColor } from "@/lib/cover/publisherLogo";
 import { findChromaRect, spineColorFromImage } from "@/lib/cover/palette";
@@ -1013,7 +1013,7 @@ export default function CoverStudio({
   // bastıysa görselde zaten var).
   const genreLabel =
     briefActive && (brief.textBy ?? "ai") === "app"
-      ? resolveStandard(brief.themaCode).label[lang]
+      ? coverGenreLabel(brief.themaCode, lang, initialProject?.data.meta.genre)
       : undefined;
   const content = useMemo(
     () => ({
@@ -2006,7 +2006,7 @@ export default function CoverStudio({
           title,
           author,
           subtitle: subtitle.trim() || undefined,
-          genreLabel: standard.label[lang] || undefined,
+          genreLabel: coverGenreLabel(b.themaCode, lang, initialProject?.data.meta.genre) || undefined,
           // Konsept "notu bas" diyorsa (şiir dizeleri) not kapağa birebir basılır.
           extra: ov.noteAsText && note ? note : undefined,
         }

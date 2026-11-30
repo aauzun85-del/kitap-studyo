@@ -19,7 +19,9 @@ import {
 } from "@/lib/cover/brief";
 import {
   COVER_STANDARDS,
+  coverGenreLabel,
   GENRE_TO_THEMA,
+  hasOwnGenreLabel,
   resolveStandard,
   searchThema,
   themaName,
@@ -214,7 +216,11 @@ export default function CoverBriefStudio({ lang, projectId, initial, title, auth
     }`;
 
   const path = themaPath(brief.themaCode);
-  const standardIsExact = standard.code === brief.themaCode;
+  // Kendi tür etiketi olan kod (öykü: FYB) "ayrıntılı tür" sayılmaz; o kitaplara
+  // ayrıca kapakta hangi tür yazısının basılacağı söylenir.
+  const standardIsExact = standard.code === brief.themaCode || hasOwnGenreLabel(brief.themaCode);
+  const genreLabel = coverGenreLabel(brief.themaCode, lang, genre);
+  const genreLabelDiffers = genreLabel !== standard.label[lang];
   const currentConcept = standard.concepts.find((k) => k.id === brief.conceptId) ?? standard.concepts[0];
   // Konsept yazarın kendi fotoğrafını kabul ediyorsa: kapağı yine yapay zekâ
   // tasarlar ama fotoğraf yuvasını boş bırakır; fotoğraf oraya birebir oturur.
@@ -308,6 +314,13 @@ export default function CoverBriefStudio({ lang, projectId, initial, title, auth
               ? tr ? "Ayrıntılı tür aramasını kapat" : "Close detailed genre search"
               : tr ? "Listede yok mu? Ayrıntılı tür (Thema) ara" : "Not listed? Search a detailed genre (Thema)"}
           </button>
+          {genreLabelDiffers && (
+            <p className="text-xs text-muted">
+              {tr
+                ? `Kapak konseptleri "${standard.name.tr}" ile ortak; kapağa tür olarak “${genreLabel}” yazılır.`
+                : `Cover concepts are shared with "${standard.name.en}"; the cover's genre label reads “${genreLabel}”.`}
+            </p>
+          )}
           {!standardIsExact && (
             <p className="text-xs text-muted">
               {tr
