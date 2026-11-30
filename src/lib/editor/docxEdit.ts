@@ -173,8 +173,12 @@ export function applyEditsToDocx(
 
   // Her düzeltme yalnız bir kez uygulanır (belge sırasında ilk geçerli eşleşme).
   // Not metnindeki düzeltmeler gövdeye uygulanmaz (uygulanmadı sayılır).
+  // Editör metninde başlıklar "# Başlık" diye durur; Word'de "#" yoktur →
+  // aramadan ve yazılacak metinden baştaki başlık işareti atılır.
+  const noHash = (s: string) => s.replace(/^\s*#{1,6}\s+/, "");
   const pending = edits
     .filter((e) => !e.inNote)
+    .map((e) => ({ ...e, original: noHash(e.original), suggestion: noHash(e.suggestion) }))
     .map((e) => {
       const withRefs = hasRef(e.original) || hasRef(e.suggestion);
       const seg = withRefs ? buildSegmented(e.original, e.suggestion) : null;

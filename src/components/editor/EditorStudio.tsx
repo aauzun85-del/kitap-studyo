@@ -38,6 +38,7 @@ import { applyEditsToDocx, type DocxEdit } from "@/lib/editor/docxEdit";
 /** Dipnot tanımı satırına düşen düzeltme (Word gövdesine işlenmez). */
 type DocxEditNote = DocxEdit & { inNote?: boolean };
 import { isFnDefLine, preserveFootnoteRefs, refRanges, stripRefs, withoutDefLines } from "@/lib/editor/footnoteEdit";
+import { parseBlocks } from "@/lib/layout/paginate";
 import {
   useEditorSession,
   patchSession,
@@ -272,7 +273,29 @@ type Chapter = {
   untitled: boolean;
   style: HeadingStyle;
   level: 1 | 2;
+  /** Mizanpaj bu başlığı ana bölüm (yeni sayfa + içindekiler) olarak dizecek mi? */
+  inLayout?: boolean;
+  /** "Bölüm yap" bu başlığı gerçekten Mizanpaj bölümü yapar mı? */
+  fixable?: boolean;
+  /** Başlığın metindeki satırı (0 tabanlı). */
+  line?: number;
+  /** Başlık zaten "# " ile işaretli mi? */
+  md?: boolean;
 };
+
+// Mizanpaj'ın GERÇEKTEN bölüm sayacağı başlıklar (aynı ayrıştırıcı: parseBlocks).
+// Editör listesi kendi tahminiyle daha fazla başlık görebilir; liste bunları
+// "Mizanpajda bölüm sayılmıyor" diye işaretler, tek tıkla "# " ile bölüm yapılır.
+const normTitle = (s: string) => s.toLocaleLowerCase("tr").replace(/\*+/g, "").replace(/\s+/g, " ").trim();
+function layoutChapterTitles(text: string): string[] {
+  const out: string[] = [];
+  for (const b of parseBlocks(text, true)) {
+    if (b.type !== "heading" || b.level !== 1 || b.subhead) continue;
+    out.push(normTitle(b.runs.map((r) => r.text).join("")));
+    if (b.kicker) out.push(normTitle(b.kicker));
+  }
+  return out;
+}
 type StructureIssue =
   | { type: "long"; title: string; words: number; avg: number }
   | { type: "short"; title: string; words: number; avg: number }
@@ -356,7 +379,7 @@ function parseStructure(text: string): StructureReport {
   const lines = text.split(/\r?\n/);
   const chapters: Chapter[] = [];
   // mdLevel: başlık markdown ile işaretlendiyse ("# …" / "## …") düzeyi.
-  let current: { title: string; untitled: boolean; buf: string[]; mdLevel?: number } | null = null;
+  let current: { title: string; untitled: boolean; buf: string[]; mdLevel?: number; line?: number } | null = null;
 
   const flush = () => {
     if (!current) return;
@@ -377,6 +400,8 @@ function parseStructure(text: string): StructureReport {
       untitled: current.untitled,
       style,
       level,
+      line: current.line,
+      md: !!current.mdLevel,
     });
     current = null;
   };
@@ -394,8 +419,8 @@ function parseStructure(text: string): StructureReport {
     if (heading) {
       flush();
       current = md
-        ? { title: md[2].replace(/\*+/g, "").trim(), untitled: false, buf: [], mdLevel: md[1].length }
-        : { title: line.trim(), untitled: false, buf: [] };
+        ? { title: md[2].replace(/\*+/g, "").trim(), untitled: false, buf: [], mdLevel: md[1].length, line: i }
+        : { title: line.trim(), untitled: false, buf: [], line: i };
     } else {
       if (!current) current = { title: "", untitled: true, buf: [] };
       if (line.trim()) current.buf.push(line.trim());
@@ -703,11 +728,16 @@ function StructureView({
   report,
   t,
   onPick,
+  onMakeChapter,
+  tr,
 }: {
   report: StructureReport;
   t: Dictionary["editorStudio"];
   /** Bölüme tıklanınca metinde o başlığa git. */
   onPick?: (title: string) => void;
+  /** Mizanpajın bölüm saymadığı başlığı "# " ile bölüm yap. */
+  onMakeChapter?: (title: string, line?: number) => void;
+  tr: boolean;
 }) {
   const noneIssue = report.issues.find((iss) => iss.type === "none");
   if (report.chapters.length === 0 || noneIssue) {
@@ -808,6 +838,31 @@ function StructureView({
                   style={{ width: `${Math.max(4, (c.words / maxWords) * 100)}%` }}
                 />
               </div>
+              {c.inLayout === false && onMakeChapter && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-amber-500/10 px-2 py-1">
+                  <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                    {c.fixable
+                      ? tr
+                        ? "Mizanpajda bölüm sayılmıyor"
+                        : "Not a chapter in Layout"
+                      : tr
+                        ? "Mizanpajda ara başlık olarak dizilir (bu kitapta bölümler “BÖLÜM N” satırıyla açılıyor)"
+                        : "Set as a subheading in Layout (chapters here open with a “CHAPTER N” line)"}
+                  </span>
+                  {c.fixable && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMakeChapter(c.title, c.line);
+                      }}
+                      className="shrink-0 rounded-md border border-amber-600/40 px-2 py-0.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-500/15 dark:text-amber-200"
+                    >
+                      {tr ? "Bölüm yap" : "Make chapter"}
+                    </button>
+                  )}
+                </div>
+              )}
             </li>
           ))}
         </ol>
@@ -1998,10 +2053,75 @@ export default function EditorStudio({
   };
 
   // Bölümler paneli canlıdır (yazdıkça güncellenir; API harcaması yok).
-  const liveStructure = useMemo(
-    () => (panel === "bolumler" && sidePanelOpen ? parseStructure(deferredRaw) : null),
-    [panel, sidePanelOpen, deferredRaw],
-  );
+  // Mizanpaj karşılaştırması tam metni ayrıştırır → yazmaya ara verince çalışır.
+  const [layoutSrc, setLayoutSrc] = useState(raw);
+  const structureOpen = panel === "bolumler" && sidePanelOpen;
+  useEffect(() => {
+    if (!structureOpen) return;
+    const id = window.setTimeout(() => setLayoutSrc(raw), 600);
+    return () => window.clearTimeout(id);
+  }, [raw, structureOpen]);
+  const liveStructure = useMemo(() => {
+    if (!structureOpen) return null;
+    const report = parseStructure(deferredRaw);
+    if (layoutSrc !== deferredRaw) return report; // karşılaştırma bir sonraki duraklamada
+    // Her ana bölümün Mizanpaj'da da bölüm olup olmadığı (aynı ayrıştırıcıyla):
+    // önce birebir eşleşme (her başlık bir kez), yoksa sözcük olarak içerme
+    // (çok satırlı / üst yazılı başlıklar Mizanpaj'da birleşir).
+    const matches = (titles: string[]) => {
+      const left = new Map<string, number>();
+      for (const l of titles) left.set(l, (left.get(l) ?? 0) + 1);
+      return (n: string) => {
+        if (!n) return false;
+        const k = left.get(n) ?? 0;
+        if (k > 0) {
+          left.set(n, k - 1);
+          return true;
+        }
+        return titles.some((l) => ` ${l} `.includes(` ${n} `));
+      };
+    };
+    const inNow = matches(layoutChapterTitles(deferredRaw));
+    const flagged: Chapter[] = [];
+    report.chapters = report.chapters.map((c) => {
+      if (c.untitled || c.level !== 1) return c;
+      const ok = inNow(normTitle(c.title));
+      const out = { ...c, inLayout: ok };
+      if (!ok) flagged.push(out);
+      return out;
+    });
+    // "Bölüm yap" yalnız işe yarayacaksa: işaretsiz başlıkların hepsine "# "
+    // koyulmuş metni BİR KEZ ayrıştır, gerçekten bölüm olanlara düğme göster.
+    if (flagged.length) {
+      const lines = deferredRaw.split("\n");
+      for (const c of flagged) {
+        if (c.md || c.line == null || lines[c.line] == null) continue;
+        lines[c.line] = "# " + lines[c.line].trim();
+        if (c.line > 0 && lines[c.line - 1].trim() !== "") lines[c.line] = "\n" + lines[c.line];
+      }
+      const inAfter = matches(layoutChapterTitles(lines.join("\n")));
+      for (const c of report.chapters) {
+        if (c.untitled || c.level !== 1) continue;
+        const ok = inAfter(normTitle(c.title));
+        if (c.inLayout === false) c.fixable = !c.md && ok;
+      }
+    }
+    return report;
+  }, [structureOpen, deferredRaw, layoutSrc]);
+  // "Bölüm yap": başlık satırının başına "# " koyar (gerekirse önüne boş satır)
+  // → Mizanpaj ana bölüm sayar. Word'den gelen oturumda indirme metinden yapılır.
+  const makeChapter = (title: string, line?: number) => {
+    const want = normTitle(title);
+    const ok = (l: string) => !/^\s*#{1,6}\s/.test(l) && normTitle(stripRefs(l)) === want;
+    const lines = raw.split("\n");
+    const i = line != null && lines[line] != null && ok(lines[line]) ? line : lines.findIndex(ok);
+    if (i < 0) return;
+    lines[i] = "# " + lines[i].trim();
+    if (i > 0 && lines[i - 1].trim() !== "") lines.splice(i, 0, "");
+    setRaw(lines.join("\n"));
+    setManualEdit(true);
+    setExportInfo(null);
+  };
   const goToText = (needle: string) => {
     api?.revealText(needle);
   };
@@ -2633,7 +2753,7 @@ export default function EditorStudio({
       suggestionsPanel
     ) : panel === "bolumler" ? (
       liveStructure ? (
-        <StructureView report={liveStructure} t={t} onPick={goToText} />
+        <StructureView report={liveStructure} t={t} onPick={goToText} onMakeChapter={makeChapter} tr={isTr} />
       ) : null
     ) : panel === "hazirlik" ? (
       <div className="flex flex-col gap-3">

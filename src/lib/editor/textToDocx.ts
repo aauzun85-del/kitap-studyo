@@ -14,13 +14,29 @@ function escapeXml(s: string): string {
     .replace(/'/g, "&apos;");
 }
 
+// Editör metnindeki başlık satırı ("# Bölüm", "## Ara başlık") Word'e "#"
+// işaretiyle değil, başlık düzeyiyle (outlineLvl) yazılır: Word gezinti
+// bölmesinde görünür ve yeniden yüklenince yine bölüm olarak tanınır.
+const MD_HEADING_RE = /^\s*(#{1,6})\s+(.*)$/;
+function headingParts(line: string): { text: string; pPr: string; rPr: string } {
+  const h = MD_HEADING_RE.exec(line);
+  if (!h) return { text: line, pPr: "", rPr: "" };
+  const lvl = Math.min(h[1].length, 9) - 1;
+  return {
+    text: h[2],
+    pPr: `<w:pPr><w:outlineLvl w:val="${lvl}"/></w:pPr>`,
+    rPr: `<w:rPr><w:b/><w:sz w:val="${lvl === 0 ? 32 : 28}"/></w:rPr>`,
+  };
+}
+
 // Bir metin satırını tek bir Word paragrafına (<w:p>) çevirir.
 // Boş satır = boş paragraf (aradaki boşluğu korur).
 function paragraphXml(line: string): string {
   if (line.trim() === "") return "<w:p/>";
+  const h = headingParts(line);
   return (
-    "<w:p><w:r><w:t xml:space=\"preserve\">" +
-    escapeXml(line) +
+    `<w:p>${h.pPr}<w:r>${h.rPr}<w:t xml:space="preserve">` +
+    escapeXml(h.text) +
     "</w:t></w:r></w:p>"
   );
 }
@@ -55,21 +71,23 @@ function footnoteRefRun(id: number): string {
 
 // Yer tutucu içeren satır → paragraf (metin run'ları + dipnot başvuruları).
 // Yer tutucular metinde dipnot sırasıyla geçer → next() k. dipnotun Word kimliği.
-function paragraphWithRefsXml(line: string, next: () => number): string {
-  if (line.trim() === "") return "<w:p/>";
+function paragraphWithRefsXml(rawLine: string, next: () => number): string {
+  if (rawLine.trim() === "") return "<w:p/>";
+  const h = headingParts(rawLine);
+  const line = h.text;
   const re = new RegExp(FN_PH_RE.source, "g");
   let out = "";
   let last = 0;
   let m: RegExpExecArray | null;
   const textRun = (t: string) =>
-    t ? `<w:r><w:t xml:space="preserve">${escapeXml(t)}</w:t></w:r>` : "";
+    t ? `<w:r>${h.rPr}<w:t xml:space="preserve">${escapeXml(t)}</w:t></w:r>` : "";
   while ((m = re.exec(line))) {
     out += textRun(line.slice(last, m.index));
     out += footnoteRefRun(next());
     last = re.lastIndex;
   }
   out += textRun(line.slice(last));
-  return `<w:p>${out}</w:p>`;
+  return `<w:p>${h.pPr}${out}</w:p>`;
 }
 
 function footnotesXml(notes: { text: string }[]): string {
@@ -152,7 +170,7 @@ export function textToDocx(text: string): Promise<Blob> {
 // `stamp` verilirse sonuna GünAyYıl_SaatDakika eklenir → "Kriptid_19102026_2300.docx":
 // aynı kitabın sürümleri masaüstünde karışmaz, hangisinin yeni olduğu belli olur.
 export function suggestDocxName(text: string, fallback: string, stamp?: Date): string {
-  const firstLine = text.trim().split("\n")[0] ?? "";
+  const firstLine = (text.trim().split("\n")[0] ?? "").replace(/^\s*#{1,6}\s+/, "");
   const base = firstLine
     .replace(/[\\/:*?"<>|]/g, "")
     .trim()

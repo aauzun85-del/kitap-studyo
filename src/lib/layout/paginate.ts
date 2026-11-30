@@ -216,20 +216,34 @@ export type Block =
   | { type: "pagebreak" }
   | { type: "spacer"; mm: number };
 
+// Sözcük sonu \b yerine (?!\p{L}) + u bayrağı: \b Türkçe harfi (ş, ü…) sözcük
+// harfi saymadığı için "Giriş" hiç eşleşmiyordu (editör bölüm sayıyor, Mizanpaj saymıyordu).
 export const HEADING_KEYWORDS =
-  /^(bölüm|bolum|kısım|kisim|chapter|part|önsöz|onsoz|giriş|giris|sonsöz|sonsoz|epilog|prolog|introduction|preface|epilogue)\b/i;
+  /^(bölüm|bolum|kısım|kisim|chapter|part|önsöz|onsoz|giriş|giris|sonsöz|sonsoz|epilog|prolog|introduction|preface|epilogue)(?!\p{L})/iu;
 
 function headingLevel(line: string): 1 | 2 | 3 | 4 | null {
   const m = /^(#{1,4})\s+/.exec(line);
   return m ? (m[1].length as 1 | 2 | 3 | 4) : null;
 }
 
+// "Bölüm 3", "Bölüm IV", "Bölüm Üç", "Chapter One" … (sayı/yazıyla sayı/sıra).
+const NUM_WORDS =
+  "bir|iki|üç|uc|dört|dort|beş|bes|altı|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|elli|birinci|ikinci|üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu|son|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last";
+const NUMBERED_KEYWORD = new RegExp(`^\\p{L}+\\s+([ivxlcdm]+|\\d+|${NUM_WORDS})(?!\\p{L})`, "iu");
+
 export function looksLikeHeading(line: string): boolean {
   // Kullanılmayan dipnot tanımı ("[^3]: TDK.") başlık sanılmasın.
   if (FN_DEF_RE.test(line.trim())) return false;
   const t = line.trim();
   if (!t || t.length > 60) return false;
-  if (HEADING_KEYWORDS.test(t)) return true;
+  // Anahtar sözcükle başlayan ama cümle gibi biten satır ("Giriş metni.",
+  // "Giriş kapısından içeri girdi.") başlık değildir; "Bölüm 3." gibi numaralı
+  // biçim ("Bölüm 3.", "Bölüm 1: Başlangıç.") noktalı da olsa başlıktır.
+  if (HEADING_KEYWORDS.test(t)) {
+    const sentence =
+      /[.!?…,;:]$/.test(t) && t.split(/\s+/).length > 1 && !NUMBERED_KEYWORD.test(t);
+    if (!sentence) return true;
+  }
   const letters = t.replace(/[^\p{L}]/gu, "");
   return letters.length >= 2 && letters === letters.toLocaleUpperCase("tr");
 }
@@ -616,13 +630,16 @@ export function restructureHeadings(input: Block[]): Block[] {
     out.push(b);
   }
 
-  // 3) İşaret almamış ana-bölüm başlıklarını alt-bölüme indir.
+  // 3) İşaret almamış ana-bölüm başlıklarını alt-bölüme indir. Ön/arka bölümler
+  // (Önsöz, Giriş, Teşekkür, Kaynakça…) ve kapanış sözcükleri bölüm kalır (4. adımla aynı).
   for (const b of out) {
     if (
       b.type === "heading" &&
       b.level === 1 &&
       !b.kicker &&
-      !isChapterMarker(plainOf(b.runs))
+      !isChapterMarker(plainOf(b.runs)) &&
+      !hasSectionWord(plainOf(b.runs)) &&
+      !isClosingWord(plainOf(b.runs))
     ) {
       b.level = 2;
     }
