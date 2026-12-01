@@ -544,9 +544,17 @@ export function buildLayeredPrompt(opts: {
       tx.genreLabel ? `genre label ${q(tx.genreLabel)}` : "",
       tx.extra ? `excerpt (set exactly, line breaks as given) ${q(tx.extra)}` : "",
     ].filter(Boolean);
+    // Tür etiketi ("ROMAN", "ŞİİRLER") kapağa basılmaz: konsept her türün kitabında
+    // kullanılabilsin. Konsept düzeni etiket yeri adlandırsa da o yer boş kalır.
+    const textLayout = tx.genreLabel
+      ? opts.override.textLayout
+      : opts.override.textLayout.replace(
+          /(?<!\bno )\b(series\/genre word|genre label|genre word)\b/gi,
+          "$1 (NONE on this cover — leave that spot empty)",
+        );
     lines.push(
       `- Typography (strict${opts.wrap ? "; every position below is relative to the FRONT COVER section, never the back cover or spine" : ""}): ` +
-        `${opts.override.textLayout}` +
+        `${textLayout}` +
         // Konseptin düzeni alt başlığı / tür etiketini yerleştirmiyorsa model
         // onu başlığa katmasın ya da rastgele bir yere koymasın.
         (tx.subtitle && !/subtitle/i.test(opts.override.textLayout)
@@ -558,9 +566,14 @@ export function buildLayeredPrompt(opts: {
           ? " Genre label (the concept does not place it): tiny, widely tracked, directly beneath the author line."
           : "") +
         ` Text elements: ${items.join("; ")}. ` +
-        "Each listed element appears exactly once; if the layout names more label slots than there are " +
-        "listed elements (series word, series number, second label), fill the first slot it names and " +
-        "leave the others empty — never repeat or invent words or numbers. " +
+        (tx.genreLabel
+          ? "Each listed element appears exactly once; if the layout names more label slots than there are " +
+            "listed elements (series word, series number, second label), fill the first slot it names and " +
+            "leave the others empty — never repeat or invent words or numbers. "
+          : "Each listed element appears exactly once. There is NO genre label on this cover: every label " +
+            "slot the layout names (genre label, series word, series number) stays empty, and no genre or " +
+            "category word (such as NOVEL, POEMS, STORIES, ROMAN, ŞİİRLER, ÖYKÜLER) appears anywhere — " +
+            "never repeat or invent words or numbers. ") +
         "Correct Turkish diacritics (İ ı Ş ş Ğ ğ Ü ü Ö ö Ç ç), optical kerning, generous margins; " +
         "image and typography share one purposeful design.",
     );
@@ -597,7 +610,7 @@ export function buildLayeredPrompt(opts: {
           ? "the concept's own ground kept soft, even and low-detail there, never a boxed panel"
           : "soft, even, low-detail tone that blends NATURALLY into the image (sky, wall, " +
             "mist, paper), never a boxed panel") +
-        " — the author name, title and a tiny genre label will be printed there later.",
+        " — the author name and title will be printed there later.",
     );
   }
   lines.push(

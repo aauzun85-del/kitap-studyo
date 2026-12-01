@@ -19,7 +19,6 @@ import {
 } from "@/lib/cover/brief";
 import {
   COVER_STANDARDS,
-  coverGenreLabel,
   GENRE_TO_THEMA,
   hasOwnGenreLabel,
   resolveStandard,
@@ -216,11 +215,8 @@ export default function CoverBriefStudio({ lang, projectId, initial, title, auth
     }`;
 
   const path = themaPath(brief.themaCode);
-  // Kendi tür etiketi olan kod (öykü: FYB) "ayrıntılı tür" sayılmaz; o kitaplara
-  // ayrıca kapakta hangi tür yazısının basılacağı söylenir.
+  // Kendi tür etiketi olan kod (öykü: FYB) "ayrıntılı tür" sayılmaz.
   const standardIsExact = standard.code === brief.themaCode || hasOwnGenreLabel(brief.themaCode);
-  const genreLabel = coverGenreLabel(brief.themaCode, lang, genre);
-  const genreLabelDiffers = genreLabel !== standard.label[lang];
   const currentConcept = standard.concepts.find((k) => k.id === brief.conceptId) ?? standard.concepts[0];
   // Konsept yazarın kendi fotoğrafını kabul ediyorsa: kapağı yine yapay zekâ
   // tasarlar ama fotoğraf yuvasını boş bırakır; fotoğraf oraya birebir oturur.
@@ -314,13 +310,6 @@ export default function CoverBriefStudio({ lang, projectId, initial, title, auth
               ? tr ? "Ayrıntılı tür aramasını kapat" : "Close detailed genre search"
               : tr ? "Listede yok mu? Ayrıntılı tür (Thema) ara" : "Not listed? Search a detailed genre (Thema)"}
           </button>
-          {genreLabelDiffers && (
-            <p className="text-xs text-muted">
-              {tr
-                ? `Kapak konseptleri "${standard.name.tr}" ile ortak; kapağa tür olarak “${genreLabel}” yazılır.`
-                : `Cover concepts are shared with "${standard.name.en}"; the cover's genre label reads “${genreLabel}”.`}
-            </p>
-          )}
           {!standardIsExact && (
             <p className="text-xs text-muted">
               {tr
@@ -478,8 +467,8 @@ export default function CoverBriefStudio({ lang, projectId, initial, title, auth
           <h2 className={stepTitle}>{tr ? "3 · Yazı" : "3 · Text"}</h2>
           <p className={stepHint}>
             {tr
-              ? "Başlık, yazar adı ve tür etiketini kim bassın? ChatGPT: örnek kapaklardaki kalite, yazı görsele gömülür (sonradan değiştirmek = yeniden üretmek). Uygulama: kendi fontlarımız, tuvalde düzenlenebilir."
-              : "Who prints the title, author and genre label? ChatGPT: example-quality typography baked into the art (changing it = regenerate). App: our fonts, editable on the canvas."}
+              ? "Başlık ve yazar adını kim bassın? ChatGPT: örnek kapaklardaki kalite, yazı görsele gömülür (sonradan değiştirmek = yeniden üretmek). Uygulama: kendi fontlarımız, tuvalde düzenlenebilir."
+              : "Who prints the title and author? ChatGPT: example-quality typography baked into the art (changing it = regenerate). App: our fonts, editable on the canvas."}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:max-w-md">
@@ -497,8 +486,8 @@ export default function CoverBriefStudio({ lang, projectId, initial, title, auth
         {textBy === "ai" && (
           <p className={stepHint}>
             {tr
-              ? "Tipografiyi ChatGPT konsepte göre tasarlar: yazar üstte küçük, başlık altında, tür etiketi başlığın altında."
-              : "ChatGPT designs the typography to match the concept: author small on top, title below, genre label under the title."}
+              ? "Tipografiyi ChatGPT konsepte göre tasarlar: yazar üstte küçük, başlık altında. Kapağa tür yazısı (Roman, Şiir…) basılmaz; konsepti her türde kullanabilirsiniz."
+              : "ChatGPT designs the typography to match the concept: author small on top, title below. No genre word (Novel, Poems…) is printed, so any concept fits any book."}
           </p>
         )}
         <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${textBy === "ai" ? "hidden" : ""}`}>

@@ -95,7 +95,7 @@ import {
   briefExampleSrc,
   type CoverBrief,
 } from "@/lib/cover/brief";
-import { coverGenreLabel, getConceptOf, resolveStandard } from "@/lib/cover/standards";
+import { getConceptOf, resolveStandard } from "@/lib/cover/standards";
 import { deleteBriefPhoto, loadBriefPhoto, toMonoPhoto } from "@/lib/cover/briefPhoto";
 import { isKdyAsset, loadPublisherLogoDataUrl, loadPublisherLogoUrl, logoAspect, recolorLogo, type LogoColor } from "@/lib/cover/publisherLogo";
 import { findChromaRect, spineColorFromImage } from "@/lib/cover/palette";
@@ -179,7 +179,7 @@ type AiGenOpts = {
   embedText?: boolean;
   /** Kurgudan gelen konsept/özne/ton katmanı (yalnız ChatGPT yolu kullanır). */
   override?: LayeredStyleOverride;
-  /** Verilirse ChatGPT başlık/yazar/tür etiketini GÖRSELE basar (yazı katmanları gizlenir). */
+  /** Verilirse ChatGPT başlık/yazarı GÖRSELE basar (yazı katmanları gizlenir). */
   text?: LayeredText;
   /** Yazarın fotoğrafı için boş bırakılacak yuva (ChatGPT yolu). null = bu
    *  üretimde fotoğraf YOK (tuvaldeki eski yuvaya düşme); undefined = tuvaldeki. */
@@ -1007,23 +1007,17 @@ export default function CoverStudio({
   // Kullanıcı 12 rakam yazdı, sistem 13.'yü ekledi → küçük bilgi notu göster.
   const isbnAutoCompleted = isbnDigits.length === 12 && isbnState === "valid";
 
-  // Kurgu kapağı: tür etiketi ("ROMAN") standarttan gelir; yazar üstte düzeni.
+  // Kurgu kapağı: yazar üstte düzeni. Tür etiketi ("ROMAN") kapağa basılmaz —
+  // konsept her türün kitabında kullanılabilsin (yazar elle ekleyebilir).
   const briefActive = !!brief && !brief.skipped;
-  // Tür etiketini uygulama yalnız yazıyı kendisi basıyorsa çizer (ChatGPT
-  // bastıysa görselde zaten var).
-  const genreLabel =
-    briefActive && (brief.textBy ?? "ai") === "app"
-      ? coverGenreLabel(brief.themaCode, lang, initialProject?.data.meta.genre)
-      : undefined;
   const content = useMemo(
     () => ({
       title: title || t.titlePlaceholder,
       author: author || t.authorPlaceholder,
       subtitle,
       isbn: isbnComplete,
-      genreLabel,
     }),
-    [title, author, subtitle, isbnComplete, genreLabel, t.titlePlaceholder, t.authorPlaceholder],
+    [title, author, subtitle, isbnComplete, t.titlePlaceholder, t.authorPlaceholder],
   );
 
   const images: CoverImages = useMemo(
@@ -2000,13 +1994,12 @@ export default function CoverStudio({
     const usePhoto = !!photoSlot && concept.photo?.layout === photoSlot.layout;
     const note = (b.note ?? "").trim();
     const byAi = (b.textBy ?? "ai") === "ai";
-    // Yazıyı ChatGPT bassın (varsayılan): başlık/yazar/tür etiketi birebir.
+    // Yazıyı ChatGPT bassın (varsayılan): başlık/yazar birebir (tür etiketi basılmaz).
     const text: LayeredText | undefined = byAi
       ? {
           title,
           author,
           subtitle: subtitle.trim() || undefined,
-          genreLabel: coverGenreLabel(b.themaCode, lang, initialProject?.data.meta.genre) || undefined,
           // Konsept "notu bas" diyorsa (şiir dizeleri) not kapağa birebir basılır.
           extra: ov.noteAsText && note ? note : undefined,
         }
